@@ -69,4 +69,9 @@ export interface WebCardsConfig {
   timeoutMs: number;
   /** 是否启用磁盘缓存，默认 true */
   cache: boolean;
+  /** 按链接补充降级卡片的标题与摘要，或填补缺失的封面 */
+  fallbackMetadata?: Record<
+    string,
+    Pick<WebCardData, "title" | "description" | "image">
+  >;
 }

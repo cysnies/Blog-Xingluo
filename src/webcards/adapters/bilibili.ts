@@ -2,6 +2,25 @@ import { fetchJson } from "../http";
 import { fetchGeneric } from "./generic";
 import type { PlatformMatch, WebCardData } from "../types";
 
+/** 视频 API 可能返回 HTTP 地址，也可能以透明图片代表无封面。 */
+export function normalizeBilibiliImage(image?: string): string | undefined {
+  if (!image) return undefined;
+  try {
+    const url = new URL(image, "https://www.bilibili.com");
+    if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+    if (
+      url.hostname.endsWith(".hdslb.com") ||
+      url.hostname.endsWith(".biliimg.com")
+    ) {
+      if (/\/transparent\.png(?:@.*)?$/i.test(url.pathname)) return undefined;
+      url.protocol = "https:";
+    }
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
 function fmt(n: number | undefined): string {
   if (n == null || Number.isNaN(n)) return "—";
   if (n >= 100_000_000) return `${(n / 100_000_000).toFixed(1)}亿`;
@@ -33,6 +52,14 @@ interface BiliUserResp {
   };
 }
 
+interface BiliUserCardResp {
+  code?: number;
+  data?: {
+    card?: { name?: string; sign?: string; face?: string };
+    follower?: number;
+  };
+}
+
 interface BiliArticleResp {
   code?: number;
   data?: {
@@ -60,6 +87,9 @@ export async function fetchBilibili(
     );
     const d = resp?.data;
     if (resp?.code !== 0 || !d?.title) return fetchGeneric(match, timeoutMs);
+    const cover = normalizeBilibiliImage(d?.pic);
+    const og = cover ? undefined : await fetchGeneric(match, timeoutMs);
+    const image = cover ?? normalizeBilibiliImage(og?.image);
     return {
       url: match.url,
       platform: "bilibili",
@@ -68,7 +98,7 @@ export async function fetchBilibili(
       description: d.desc || undefined,
       siteName: "哔哩哔哩",
       favicon: "https://www.bilibili.com/favicon.ico",
-      image: d.pic,
+      image,
       author: d.owner?.name,
       authorAvatar: d.owner?.face,
       stats: [
@@ -80,25 +110,36 @@ export async function fetchBilibili(
   }
 
   if (match.kind === "user" && match.params.mid) {
-    const resp = await fetchJson<BiliUserResp>(
-      `https://api.bilibili.com/x/space/acc/info?mid=${encodeURIComponent(match.params.mid)}`,
+    const mid = encodeURIComponent(match.params.mid);
+    const cardResp = await fetchJson<BiliUserCardResp>(
+      `https://api.bilibili.com/x/web-interface/card?mid=${mid}`,
       { timeoutMs },
     );
-    const d = resp?.data;
-    if (resp?.code !== 0 || !d?.name) return fetchGeneric(match, timeoutMs);
+    let user: BiliUserResp["data"] =
+      cardResp?.code === 0 && cardResp.data?.card?.name
+        ? { ...cardResp.data.card, follower: cardResp.data.follower }
+        : undefined;
+    if (!user) {
+      const spaceResp = await fetchJson<BiliUserResp>(
+        `https://api.bilibili.com/x/space/acc/info?mid=${mid}`,
+        { timeoutMs },
+      );
+      if (spaceResp?.code === 0 && spaceResp.data?.name) user = spaceResp.data;
+    }
+    if (!user?.name) return fetchGeneric(match, timeoutMs);
     return {
       url: match.url,
       platform: "bilibili",
       kind: "user",
-      title: d.name,
-      description: d.sign || undefined,
+      title: user.name,
+      description: user.sign || undefined,
       siteName: "哔哩哔哩",
       favicon: "https://www.bilibili.com/favicon.ico",
-      image: d.face,
-      authorAvatar: d.face,
+      image: user.face,
+      authorAvatar: user.face,
       stats:
-        d.follower != null
-          ? [{ key: "followers", value: fmt(d.follower) }]
+        user.follower != null
+          ? [{ key: "followers", value: fmt(user.follower) }]
           : undefined,
     };
   }
