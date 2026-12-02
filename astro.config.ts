@@ -14,7 +14,7 @@ import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import rehypeMathjax from "rehype-mathjax/svg";
 import { version as katexVersion } from "katex";
-import remarkCollapse from "remark-collapse";
+import { remarkInlineToc } from "./src/utils/remarkInlineToc";
 import rehypeCallouts from "rehype-callouts";
 import {
   transformerNotationDiff,
@@ -105,10 +105,7 @@ const playersEnabled = Boolean(
 );
 // remark 插件类型复杂（unified PluggableList），用 any[] 保持配置可读性
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const remarkPlugins: any[] = [
-  remarkToc,
-  [remarkCollapse, { test: "Table of contents" }],
-];
+const remarkPlugins: any[] = [remarkToc, remarkInlineToc];
 const mathRenderer = config.features?.math ?? "katex";
 const rehypePlugins: NonNullable<
   Parameters<typeof unified>[0]
@@ -156,6 +153,7 @@ const ciSiteUrl = process.env.CI_SITE_URL;
 const ciBaseUrl = process.env.CI_BASE_URL;
 const siteUrl = ciSiteUrl || config.site?.url;
 const baseUrl = ciBaseUrl || undefined;
+const googleFontsMirror = config.features?.googleFontsMirror;
 
 export default defineConfig({
   site: siteUrl,
@@ -210,13 +208,13 @@ export default defineConfig({
     {
       name: "Noto Sans SC",
       cssVariable: "--font-og",
-      provider: config.features?.googleFontsMirror?.enabled
-        ? googleFontsMirrorProvider({
-            mirrorUrl:
-              config.features.googleFontsMirror.url ??
-              "https://fonts.googleapis.cn",
-          })
-        : fontProviders.google(),
+      provider:
+        googleFontsMirror?.enabled === false
+          ? fontProviders.google()
+          : googleFontsMirrorProvider({
+              mirrorUrl:
+                googleFontsMirror?.url ?? "https://fonts.googleapis.cn",
+            }),
       fallbacks: ["sans-serif"],
       weights: [400, 700],
       styles: ["normal"],
